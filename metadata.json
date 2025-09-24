@@ -1,0 +1,5 @@
+{
+  "name": "Sổ Tiếp Công Dân",
+  "description": "Một ứng dụng web để quản lý và ghi lại nhật ký các buổi tiếp công dân, bao gồm thông tin chi tiết, hướng giải quyết và kết quả. Hỗ trợ nhập, xuất dữ liệu và chia sẻ thông tin.",
+  "requestFramePermissions": []
+}
