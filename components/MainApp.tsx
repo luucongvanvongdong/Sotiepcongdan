@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { CitizenLog } from '../types';
 import CitizenFormModal from './CitizenFormModal';
-import { PlusIcon, ImportIcon, ExportIcon, EditIcon, ShareIcon, UserCircleIcon, LogoutIcon, ZaloIcon, PrintIcon, SearchIcon } from './icons';
+import ConfirmationModal from './ConfirmationModal';
+import { PlusIcon, ImportIcon, ExportIcon, EditIcon, ShareIcon, UserCircleIcon, LogoutIcon, ZaloIcon, SearchIcon, ExcelIcon, TrashIcon } from './icons';
 
 // Helper component for list items
-const CitizenListItem: React.FC<{ log: CitizenLog; onEdit: (log: CitizenLog) => void; onShare: (log: CitizenLog) => void; onShareZalo: (log: CitizenLog) => void;}> = ({ log, onEdit, onShare, onShareZalo }) => {
+const CitizenListItem: React.FC<{ log: CitizenLog; onEdit: (log: CitizenLog) => void; onShare: (log: CitizenLog) => void; onShareZalo: (log: CitizenLog) => void; onDelete: (id: string) => void;}> = ({ log, onEdit, onShare, onShareZalo, onDelete }) => {
     return (
         <div className="bg-white p-4 rounded-lg shadow-md hover:shadow-lg transition-shadow duration-300 flex flex-col md:flex-row items-start space-y-4 md:space-y-0 md:space-x-6">
             <div className="flex-shrink-0">
@@ -30,6 +31,9 @@ const CitizenListItem: React.FC<{ log: CitizenLog; onEdit: (log: CitizenLog) => 
                         <button onClick={() => onShareZalo(log)} className="p-2 hover:bg-gray-100 rounded-full transition-colors" title="Chia sẻ qua Zalo">
                             <ZaloIcon className="w-5 h-5" />
                         </button>
+                        <button onClick={() => onDelete(log.id)} className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-100 rounded-full transition-colors" title="Xóa">
+                            <TrashIcon className="w-5 h-5" />
+                        </button>
                     </div>
                 </div>
                 <div className="mt-4 space-y-3 text-sm">
@@ -53,6 +57,10 @@ const MainApp: React.FC<MainAppProps> = ({ onLogout }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [logToEdit, setLogToEdit] = useState<CitizenLog | null>(null);
+  const [isExportYearModalOpen, setIsExportYearModalOpen] = useState(false);
+  const [selectedExportYear, setSelectedExportYear] = useState<string>('');
+  const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
+  const [logToDeleteId, setLogToDeleteId] = useState<string | null>(null);
   const importFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -62,7 +70,8 @@ const MainApp: React.FC<MainAppProps> = ({ onLogout }) => {
             setLogs(JSON.parse(storedLogs));
         }
     } catch (error) {
-        console.error("Failed to parse logs from localStorage", error);
+        // FIX: Argument of type 'unknown' is not assignable to parameter of type 'string'.
+        console.error("Failed to parse logs from localStorage", String(error));
         setLogs([]);
     }
   }, []);
@@ -98,65 +107,91 @@ const MainApp: React.FC<MainAppProps> = ({ onLogout }) => {
       setLogs([newLog, ...logs]);
     }
   };
+
+  const handleDeleteLog = (id: string) => {
+    setLogToDeleteId(id);
+    setIsConfirmModalOpen(true);
+  };
+
+  const handleConfirmDelete = () => {
+    if (logToDeleteId) {
+      setLogs(logs.filter(log => log.id !== logToDeleteId));
+    }
+    setIsConfirmModalOpen(false);
+    setLogToDeleteId(null);
+  };
+
+  const handleCloseConfirmModal = () => {
+    setIsConfirmModalOpen(false);
+    setLogToDeleteId(null);
+  };
+
+  const exportToExcel = (logsToExport: CitizenLog[], fileName: string) => {
+    const headers = [
+        'Ngày',
+        'Tên Công Dân',
+        'SĐT',
+        'Người Tiếp',
+        'Nội Dung',
+        'Hướng Giải Quyết',
+        'Kết Quả'
+    ];
+
+    const escapeCSV = (str: string | undefined) => {
+        const value = String(str || '');
+        if (value.includes(',') || value.includes('"') || value.includes('\n')) {
+            return `"${value.replace(/"/g, '""')}"`;
+        }
+        return value;
+    };
+
+    const csvContent = [
+        headers.join(','),
+        ...logsToExport.map(log => [
+            new Date(log.date).toLocaleDateString('vi-VN'),
+            log.citizenName,
+            log.phone,
+            log.officerName,
+            log.content,
+            log.resolution,
+            log.result
+        ].map(escapeCSV).join(','))
+    ].join('\n');
+
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.setAttribute('href', url);
+    link.setAttribute('download', fileName);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
   
   const handleExportList = () => {
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-        const tableContent = logs.map(log => `
-            <tr>
-                <td>${new Date(log.date).toLocaleDateString('vi-VN')}</td>
-                <td>${log.citizenName}</td>
-                <td>${log.phone}</td>
-                <td>${log.officerName}</td>
-                <td>${log.content}</td>
-                <td>${log.resolution}</td>
-                <td>${log.result}</td>
-            </tr>
-        `).join('');
+    exportToExcel(logs, 'danh_sach_tiep_cong_dan.csv');
+  };
 
-        printWindow.document.write(`
-            <html>
-                <head>
-                    <title>Danh Sách Tiếp Công Dân</title>
-                    <style>
-                        body { font-family: Arial, sans-serif; }
-                        table { width: 100%; border-collapse: collapse; }
-                        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-                        th { background-color: #f2f2f2; }
-                        @media print {
-                            body { -webkit-print-color-adjust: exact; }
-                        }
-                    </style>
-                </head>
-                <body>
-                    <h1>Danh Sách Tiếp Công Dân</h1>
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Ngày</th>
-                                <th>Tên Công Dân</th>
-                                <th>SĐT</th>
-                                <th>Người Tiếp</th>
-                                <th>Nội Dung</th>
-                                <th>Hướng Giải Quyết</th>
-                                <th>Kết Quả</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${tableContent}
-                        </tbody>
-                    </table>
-                    <script>
-                        window.onload = function() {
-                            window.print();
-                            window.close();
-                        }
-                    </script>
-                </body>
-            </html>
-        `);
-        printWindow.document.close();
+  const handleConfirmExportByYear = () => {
+    if (!selectedExportYear) {
+        alert('Vui lòng chọn một năm.');
+        return;
     }
+    
+    const year = parseInt(selectedExportYear, 10);
+    const logsToExport = logs.filter(log => new Date(log.date).getFullYear() === year);
+
+    if (logsToExport.length === 0) {
+        alert(`Không có dữ liệu cho năm ${selectedExportYear}.`);
+        return;
+    }
+
+    exportToExcel(logsToExport, `danh_sach_tiep_cong_dan_${selectedExportYear}.csv`);
+    
+    setIsExportYearModalOpen(false);
+    setSelectedExportYear('');
   };
 
   const handleExportJSON = () => {
@@ -179,18 +214,23 @@ const MainApp: React.FC<MainAppProps> = ({ onLogout }) => {
       const reader = new FileReader();
       reader.onload = (e) => {
         try {
-          const importedLogs = JSON.parse(e.target?.result as string);
-          if (Array.isArray(importedLogs)) {
-            // Basic validation
-            const validLogs = importedLogs.filter(log => log.citizenName && log.date && log.id);
-            setLogs(validLogs);
-            alert('Dữ liệu đã được nhập thành công!');
+          const result = e.target?.result;
+          if (typeof result === 'string') {
+            const importedLogs = JSON.parse(result);
+            if (Array.isArray(importedLogs)) {
+              const validLogs = importedLogs.filter(log => log.citizenName && log.date && log.id);
+              setLogs(validLogs);
+              alert('Dữ liệu đã được nhập thành công!');
+            } else {
+                throw new Error("Invalid JSON format");
+            }
           } else {
-              throw new Error("Invalid JSON format");
+            throw new Error("Could not read file as text.");
           }
         } catch (error) {
           alert('Lỗi: Không thể nhập dữ liệu. Vui lòng kiểm tra định dạng file JSON.');
-          console.error("Failed to import JSON", error);
+          // FIX: Argument of type 'unknown' is not assignable to parameter of type 'string'.
+          console.error("Failed to import JSON", String(error));
         }
       };
       reader.readAsText(file);
@@ -214,7 +254,8 @@ const MainApp: React.FC<MainAppProps> = ({ onLogout }) => {
         try {
             await navigator.share(shareData);
         } catch (err) {
-            console.error('Error sharing:', err);
+            // FIX: Argument of type 'unknown' is not assignable to parameter of type 'string'.
+            console.error('Error sharing:', String(err));
         }
     } else {
         alert('Chức năng chia sẻ không được trình duyệt của bạn hỗ trợ.');
@@ -236,10 +277,13 @@ THÔNG TIN TIẾP CÔNG DÂN
         await navigator.clipboard.writeText(textToShare);
         alert('Đã sao chép thông tin vào bộ nhớ tạm. Vui lòng dán vào Zalo để chia sẻ.');
     } catch (err) {
-        console.error('Không thể sao chép:', err);
+        // FIX: Argument of type 'unknown' is not assignable to parameter of type 'string'.
+        console.error('Không thể sao chép:', String(err));
         alert('Lỗi: Không thể sao chép thông tin.');
     }
   };
+
+  const availableYears = [...new Set(logs.map(log => new Date(log.date).getFullYear().toString()))].sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
 
 
   return (
@@ -261,8 +305,12 @@ THÔNG TIN TIẾP CÔNG DÂN
             <span>Xuất JSON</span>
           </button>
            <button onClick={handleExportList} className="flex items-center space-x-2 px-4 py-2 bg-teal-600 text-white rounded-md hover:bg-teal-700 transition-colors shadow">
-            <PrintIcon className="w-5 h-5" />
-            <span>Xuất Danh Sách</span>
+            <ExcelIcon className="w-5 h-5" />
+            <span>Xuất Excel</span>
+          </button>
+          <button onClick={() => setIsExportYearModalOpen(true)} className="flex items-center space-x-2 px-4 py-2 bg-purple-600 text-white rounded-md hover:bg-purple-700 transition-colors shadow">
+            <ExcelIcon className="w-5 h-5" />
+            <span>Xuất Excel (Năm)</span>
           </button>
            <button onClick={onLogout} className="flex items-center space-x-2 px-4 py-2 bg-red-600 text-white rounded-md hover:bg-red-700 transition-colors shadow">
             <LogoutIcon className="w-5 h-5" />
@@ -291,7 +339,7 @@ THÔNG TIN TIẾP CÔNG DÂN
           filteredLogs.length > 0 ? (
             <div className="space-y-4">
               {filteredLogs.map(log => (
-                <CitizenListItem key={log.id} log={log} onEdit={handleOpenModal} onShare={handleShare} onShareZalo={handleShareZalo} />
+                <CitizenListItem key={log.id} log={log} onEdit={handleOpenModal} onShare={handleShare} onShareZalo={handleShareZalo} onDelete={handleDeleteLog} />
               ))}
             </div>
           ) : (
@@ -313,6 +361,47 @@ THÔNG TIN TIẾP CÔNG DÂN
         onClose={handleCloseModal}
         onSubmit={handleSubmitLog}
         logToEdit={logToEdit}
+      />
+
+    {isExportYearModalOpen && (
+        <div className="modal-backdrop">
+            <div className="modal-content bg-white rounded-lg shadow-xl w-full max-w-sm p-6 animate-fade-in-down" onClick={e => e.stopPropagation()}>
+                <h3 className="text-lg font-medium text-gray-900 mb-4">Chọn năm để xuất</h3>
+                <select
+                    value={selectedExportYear}
+                    onChange={(e) => setSelectedExportYear(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
+                >
+                    <option value="" disabled>-- Chọn năm --</option>
+                    {availableYears.map(year => (
+                        <option key={year} value={year}>{year}</option>
+                    ))}
+                </select>
+                <div className="mt-6 flex justify-end space-x-2">
+                    <button 
+                        onClick={() => setIsExportYearModalOpen(false)} 
+                        className="px-4 py-2 bg-gray-200 text-gray-800 rounded-md hover:bg-gray-300 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 transition-colors"
+                    >
+                        Hủy
+                    </button>
+                    <button 
+                        onClick={handleConfirmExportByYear} 
+                        disabled={!selectedExportYear}
+                        className="px-4 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors disabled:bg-indigo-300 disabled:cursor-not-allowed"
+                    >
+                        Xuất
+                    </button>
+                </div>
+            </div>
+        </div>
+      )}
+
+      <ConfirmationModal
+        isOpen={isConfirmModalOpen}
+        onClose={handleCloseConfirmModal}
+        onConfirm={handleConfirmDelete}
+        title="Xác nhận xóa"
+        message="Bạn có chắc chắn muốn xóa thông tin tiếp công dân này không? Hành động này không thể hoàn tác."
       />
     </div>
   );
